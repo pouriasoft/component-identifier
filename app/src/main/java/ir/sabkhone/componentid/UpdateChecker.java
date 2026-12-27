@@ -15,6 +15,7 @@ public final class UpdateChecker {
     // ====== تنظیم مخزن به‌روزرسانی (تنها جای تغییر) ======
     public static final String GITHUB_OWNER = "pouriasoft";
     public static final String GITHUB_REPO = "component-identifier";
+    public static final String GITHUB_PROFILE_URL = "https://github.com/sabkhone";
     // =====================================================
 
     public static String latestReleaseUrl() {

@@ -544,6 +544,15 @@ public class MainActivity extends Activity {
                 + "شناسایی مقدار مقاومت از روی نوارهای رنگی و عکس، کد مقاومت SMD و کد خازن سرامیکی. "
                 + "کاملاً آفلاین کار می‌کند؛ فقط بررسی به‌روزرسانی به اینترنت نیاز دارد.\n"
                 + "ساخته sabkhone", 15));
+        Button credit = new Button(this);
+        credit.setText("✍️ نوشته‌شده توسط sabkhone");
+        credit.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(UpdateChecker.GITHUB_PROFILE_URL)));
+            } catch (Exception e) { /* no browser */ }
+        });
+        s.addView(credit);
         Button check = new Button(this);
         check.setText("بررسی به‌روزرسانی");
         check.setOnClickListener(v -> checkForUpdate(true));
@@ -555,7 +564,7 @@ public class MainActivity extends Activity {
 
     private String currentVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
-        catch (Exception e) { return "0.1.1"; }
+        catch (Exception e) { return "0.1.2"; }
     }
 
     private void checkForUpdate(final boolean manual) {
