@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manual APK build (no Gradle): aapt2 -> javac -> d8 -> zipalign -> apksigner.
 Uses the JDK/Android SDK already under ~/workspace/tools."""
-import os, shutil, subprocess, sys, zipfile
+import os, re, shutil, subprocess, sys, zipfile
 
 HOME = os.path.expanduser('~')
 PROJ = f'{HOME}/workspace/projects/component-identifier'
@@ -28,11 +28,15 @@ for d in ['compiled', 'gen', 'classes', 'dex']:
 # resources
 run([f'{BT}/aapt2', 'compile', '--dir', f'{PROJ}/app/src/main/res',
      '-o', f'{BUILD}/compiled/res.zip'])
-run([f'{BT}/aapt2', 'link', '-o', f'{BUILD}/unsigned.apk',
+link_cmd = [f'{BT}/aapt2', 'link', '-o', f'{BUILD}/unsigned.apk',
      '-I', ANDROID_JAR,
      '--manifest', f'{PROJ}/app/src/main/AndroidManifest.xml',
-     '--java', f'{BUILD}/gen',
-     f'{BUILD}/compiled/res.zip'])
+     '--java', f'{BUILD}/gen']
+assets_dir = f'{PROJ}/app/src/main/assets'
+if os.path.isdir(assets_dir):
+    link_cmd += ['-A', assets_dir]
+link_cmd.append(f'{BUILD}/compiled/res.zip')
+run(link_cmd)
 
 # java sources
 srcs = []
@@ -64,7 +68,9 @@ if not os.path.exists(ks):
          '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
          '-dname', 'CN=Android Debug,O=sabkhone,C=IR'])
 
-out = f'{PROJ}/component-identifier-0.1.0-debug.apk'
+manifest = open(f'{PROJ}/app/src/main/AndroidManifest.xml').read()
+version = re.search(r'android:versionName="([^"]+)"', manifest).group(1)
+out = f'{PROJ}/component-identifier-{version}-debug.apk'
 run([f'{BT}/apksigner', 'sign', '--ks', ks, '--ks-pass', 'pass:android',
      '--key-pass', 'pass:android', '--out', out, f'{BUILD}/aligned.apk'])
 run([f'{BT}/apksigner', 'verify', '--verbose', out])

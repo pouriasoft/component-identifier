@@ -104,6 +104,38 @@ public class TestMain {
         // reversed physical orientation: gold first in image
         testDetectionReversed();
 
+        // ---- real-photo-like conditions (the v0.1.0 failure: every real photo rejected) ----
+        BandColor[] k1 = {BandColor.BROWN, BandColor.BLACK, BandColor.RED, BandColor.GOLD};
+        // small resistor, off-center, white background, portrait canvas
+        testReal("small off-center portrait", k1, 900, 1400, 430, 420, 300, 54, 0, 242, 242, 240, 1.0, 1, 1, 1, 6, true);
+        // dim indoor light
+        testReal("dim 0.45", k1, 1000, 750, 500, 360, 420, 72, 0, 240, 240, 238, 0.45, 1, 1, 1, 8, true);
+        // very dim + warm cast
+        testReal("very dim warm", new BandColor[]{BandColor.YELLOW, BandColor.VIOLET, BandColor.BROWN, BandColor.GOLD},
+                1000, 750, 470, 300, 380, 66, 0, 238, 232, 225, 0.38, 1.14, 1.0, 0.72, 10, true);
+        // dark background
+        testReal("dark background", k1, 1000, 750, 520, 430, 400, 70, 0, 38, 40, 48, 0.9, 1, 1, 1, 8, true);
+        // slight rotation both ways
+        testReal("rotated +6deg", k1, 1000, 750, 500, 375, 440, 74, 6, 242, 242, 240, 0.95, 1, 1, 1, 6, true);
+        testReal("rotated -9deg dim warm", new BandColor[]{BandColor.RED, BandColor.RED, BandColor.ORANGE, BandColor.GOLD},
+                1000, 750, 460, 330, 400, 68, -9, 240, 236, 228, 0.55, 1.12, 1.0, 0.76, 12, true);
+        // heavy noise, no blur (grainy JPEG)
+        testReal("noise 20", k1, 900, 700, 450, 350, 420, 72, 3, 242, 242, 240, 0.85, 1, 1, 1, 20, false);
+        // 5-band, small, dim, warm, rotated, dark-ish desk
+        testReal("5band hard", new BandColor[]{BandColor.BROWN, BandColor.BLACK, BandColor.BLACK, BandColor.BROWN, BandColor.BROWN},
+                1100, 800, 400, 520, 360, 60, 5, 96, 84, 72, 0.6, 1.1, 1.0, 0.8, 12, true);
+        // vertical resistor in a portrait photo
+        testReal("vertical", k1, 800, 1200, 400, 560, 430, 72, 84, 242, 242, 240, 0.9, 1, 1, 1, 8, true);
+        // blue body resistor (metal film) on white
+        testReal("blue body", new BandColor[]{BandColor.BROWN, BandColor.BLACK, BandColor.BLACK, BandColor.BROWN, BandColor.BROWN},
+                1000, 750, 500, 375, 430, 72, -4, 242, 242, 240, 0.8, 1.05, 1.0, 0.9, 8, true, 92, 132, 178);
+        // no resistor at all -> must fail with a helpful message, not invent bands
+        throwsFa("blank photo rejected", () -> {
+            int[] px = new int[800 * 600];
+            java.util.Arrays.fill(px, 0xFFF2F2F2);
+            ColorDetector.detect(px, 800, 600, 4);
+        });
+
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
     }
@@ -163,5 +195,103 @@ public class TestMain {
         } catch (Exception e) {
             check("detect reversed threw: " + e.getMessage(), false);
         }
+    }
+
+    static void testReal(String name, BandColor[] want, int w, int h, double cx, double cy,
+                         double bodyLen, double bodyH, double angleDeg,
+                         int bgR, int bgG, int bgB, double brightness,
+                         double gainR, double gainG, double gainB, int noise, boolean blur) {
+        testReal(name, want, w, h, cx, cy, bodyLen, bodyH, angleDeg, bgR, bgG, bgB,
+                brightness, gainR, gainG, gainB, noise, blur, 216, 184, 140);
+    }
+
+    static void testReal(String name, BandColor[] want, int w, int h, double cx, double cy,
+                         double bodyLen, double bodyH, double angleDeg,
+                         int bgR, int bgG, int bgB, double brightness,
+                         double gainR, double gainG, double gainB, int noise, boolean blur,
+                         int bodyR, int bodyG, int bodyB) {
+        int[] px = drawRealPhoto(want, w, h, cx, cy, bodyLen, bodyH, angleDeg,
+                bgR, bgG, bgB, brightness, gainR, gainG, gainB, noise, blur, bodyR, bodyG, bodyB);
+        try {
+            ColorDetector.Detection d = ColorDetector.detect(px, w, h, want.length);
+            boolean ok = d.bands.length == want.length;
+            if (ok) for (int i = 0; i < want.length; i++) if (d.bands[i] != want[i]) ok = false;
+            check("real " + name + " -> " + java.util.Arrays.toString(d.bands), ok);
+        } catch (Exception e) {
+            check("real " + name + " threw: " + e.getMessage(), false);
+        }
+    }
+
+    /** Simulate a phone photo: rotated body + leads + shadow on a gradient background,
+     *  cylindrical shading, brightness, warm color cast, blur and noise. */
+    static int[] drawRealPhoto(BandColor[] bands, int w, int h, double cx, double cy,
+                               double bodyLen, double bodyH, double angleDeg,
+                               int bgR, int bgG, int bgB, double brightness,
+                               double gainR, double gainG, double gainB, int noise, boolean blur,
+                               int bodyR, int bodyG, int bodyB) {
+        double ang = Math.toRadians(angleDeg);
+        double cos = Math.cos(ang), sin = Math.sin(ang);
+        int n = bands.length;
+        double[] centers = new double[n];
+        for (int i = 0; i < n - 1; i++) centers[i] = 0.15 + i * (0.42 / Math.max(1, n - 2));
+        centers[n - 1] = 0.83; // tolerance band separated, as on real resistors
+        double bandHalf = bodyLen * 0.028;
+        int[][] raw = new int[w * h][3];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            double grad = 0.92 + 0.08 * y / (double) h; // background gradient / vignette
+            double r = bgR * grad, g = bgG * grad, b = bgB * grad;
+            double dx = x - cx, dy = y - cy;
+            double lx = dx * cos + dy * sin;   // along resistor axis
+            double ly = -dx * sin + dy * cos;  // across
+            // soft shadow offset down-right
+            double sx = lx - 7, sy = ly - 12;
+            if (Math.abs(sx) < bodyLen / 2 + 8 && Math.abs(sy) < bodyH / 2 + 8) {
+                double f = 0.78;
+                r *= f; g *= f; b *= f;
+            }
+            // leads
+            if (Math.abs(ly) < 2.2 && Math.abs(lx) >= bodyLen / 2 && Math.abs(lx) < bodyLen / 2 + bodyLen * 0.55) {
+                r = 168; g = 170; b = 174;
+            }
+            // body with rounded-ish ends and cylindrical shading
+            double endTaper = 1.0 - Math.pow(Math.abs(lx) / (bodyLen / 2), 12) * 0.35;
+            if (Math.abs(lx) < bodyLen / 2 && Math.abs(ly) < bodyH / 2 * endTaper) {
+                double shadeF = 0.80 + 0.20 * Math.cos(Math.PI * ly / bodyH);
+                r = bodyR * shadeF; g = bodyG * shadeF; b = bodyB * shadeF;
+                double frac = (lx + bodyLen / 2) / bodyLen;
+                for (int i = 0; i < n; i++) {
+                    if (Math.abs(frac - centers[i]) * bodyLen < bandHalf) {
+                        int argb = bands[i].argb;
+                        r = ((argb >> 16) & 0xFF) * shadeF;
+                        g = ((argb >> 8) & 0xFF) * shadeF;
+                        b = (argb & 0xFF) * shadeF;
+                    }
+                }
+            }
+            raw[y * w + x] = new int[]{(int) r, (int) g, (int) b};
+        }
+        if (blur) {
+            int[][] src = raw;
+            raw = new int[w * h][3];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                int[] acc = new int[3]; int cnt = 0;
+                for (int oy = -1; oy <= 1; oy++) for (int ox = -1; ox <= 1; ox++) {
+                    int xx = x + ox, yy = y + oy;
+                    if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                    int[] p = src[yy * w + xx];
+                    acc[0] += p[0]; acc[1] += p[1]; acc[2] += p[2]; cnt++;
+                }
+                raw[y * w + x] = new int[]{acc[0] / cnt, acc[1] / cnt, acc[2] / cnt};
+            }
+        }
+        int[] px = new int[w * h];
+        Random rnd = new Random(1234);
+        for (int i = 0; i < px.length; i++) {
+            int r = clamp((int) (raw[i][0] * brightness * gainR) + (noise > 0 ? rnd.nextInt(noise * 2 + 1) - noise : 0));
+            int g = clamp((int) (raw[i][1] * brightness * gainG) + (noise > 0 ? rnd.nextInt(noise * 2 + 1) - noise : 0));
+            int b = clamp((int) (raw[i][2] * brightness * gainB) + (noise > 0 ? rnd.nextInt(noise * 2 + 1) - noise : 0));
+            px[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
+        return px;
     }
 }
